@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-02
+
+- Chat and video now report uncached input and cache reads separately, include reasoning in output, and preserve a consistent provider total. [#51](https://github.com/suntianc/dsh-antigravity-auth/issues/51)
+- DSH can send more than 64 tools in their original order. The optional `maxTools` setting caps a request and logs truncation. Multiline tool and parameter descriptions retain up to 4,096 characters. [#52](https://github.com/suntianc/dsh-antigravity-auth/issues/52)
+- The quota dashboard keeps windows with a balance even when the provider omits the reset time. It shows a local reset date and a live countdown when supplied, displays full undated windows as “100% available”, and labels the Gemini 4 quota card “Gemini 4 models”.
+
+- 聊天和视频分别统计未缓存输入和缓存读取，将推理计入输出，并保留与分项一致的上游 Token 总数。[#51](https://github.com/suntianc/dsh-antigravity-auth/issues/51)
+- DSH 默认按原始顺序发送全部工具，支持超过 64 个。可用 `maxTools` 设置上限，发生截断时会记录日志。工具和参数的多行描述最多保留 4,096 个字符。[#52](https://github.com/suntianc/dsh-antigravity-auth/issues/52)
+- 上游省略重置时间时，额度面板仍会显示余额。有重置时间的窗口显示本地重置日期、时刻和实时倒计时，满额且没有重置时间的窗口显示「100% 可用」。Gemini 4 额度卡片更名为「Gemini4模型」。
+
 ## [0.1.13] - 2026-11-19
 
 - Add Gemini 4 Neon through the public registry in `@cortexkit/antigravity-auth-core@3.1.10`. The picker offers Low, Medium, High (default), and XHigh when the account's live catalog includes Neon. Thanks to @rrkyd for mapping the routes in #50.
