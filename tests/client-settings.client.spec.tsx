@@ -155,7 +155,10 @@ describe('Antigravity bootstrap settings', () => {
     await waitFor(() => expect(rpc.logout).toHaveBeenCalledOnce())
   })
 
-  it.each([en, zh])('shows the separate Argon quota with shared Gemini windows', async copy => {
+  it.each([
+    { copy: en, title: 'Gemini 4 models', description: 'Includes Gemini 4 series models.' },
+    { copy: zh, title: 'Gemini4模型', description: '包含Gemini4 系列模型。' },
+  ])('shows the Gemini 4 card alongside the shared Gemini windows', async ({ copy, title, description }) => {
     const rpc = rpcFixture(
       { phase: 'success', configured: true, projectAvailable: true },
       true,
@@ -184,9 +187,57 @@ describe('Antigravity bootstrap settings', () => {
 
     expect(await screen.findByRole('heading', { name: copy.authCardTitle })).toBeTruthy()
     expect(await screen.findByText(copy.geminiGroupTitle)).toBeTruthy()
-    expect(screen.getByText(copy.argonGroupTitle)).toBeTruthy()
+    expect(screen.getByText(title)).toBeTruthy()
+    expect(screen.getByText(description)).toBeTruthy()
     expect(screen.getByText('94.00%')).toBeTruthy()
     expect(screen.getByText('85.00%')).toBeTruthy()
+  })
+
+  it.each([en, zh])('shows the remaining percentages without a countdown when reset times are absent', async copy => {
+    const rpc = rpcFixture({ phase: 'success', configured: true, projectAvailable: true }, true, { state: 'logged-in', configured: true })
+    vi.mocked(rpc.usage!).mockResolvedValue({ ok: true, value: { state: 'available', groups: [
+      { group: 'non-gemini', modelCount: 0, windows: [
+        { window: '5h', remainingFraction: 1 }, { window: 'weekly', remainingFraction: 0 },
+      ] },
+    ] } })
+    render(<AntigravityAuthSettings rpc={rpc} t={key => copy[key]} subscribe={() => () => {}} />)
+
+    expect(await screen.findByText('100.00%')).toBeTruthy()
+    expect(screen.getByText('0.00%')).toBeTruthy()
+    expect(screen.getByText(copy === zh ? '100% 可用' : '100% available')).toBeTruthy()
+    expect(document.querySelector('.agy-quota-buckets time')).toBeNull()
+    expect(screen.getByText(`0% ${copy.remaining}`)).toBeTruthy()
+  })
+
+  it('ticks locally without requerying the Host or moving the reset time', async () => {
+    vi.useFakeTimers()
+    const now = new Date(2030, 0, 6, 23, 59, 0)
+    const deadline = new Date(2030, 0, 7, 0, 1, 0)
+    vi.setSystemTime(now)
+    const rpc = rpcFixture({ phase: 'success', configured: true, projectAvailable: true })
+    vi.mocked(rpc.usage!).mockResolvedValue({ ok: true, value: { state: 'available', groups: [
+      { group: 'non-gemini', modelCount: 1, windows: [{ window: '5h', remainingFraction: 1, resetTime: deadline.toISOString() }] },
+    ] } })
+    const { unmount, container } = render(<AntigravityAuthSettings rpc={rpc} t={key => zh[key]} subscribe={() => () => {}} />)
+    await act(async () => {})
+    const localDateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' }).format(deadline)
+    const time = container.querySelector('.agy-quota-bucket time')
+    expect(time?.getAttribute('datetime')).toBe(deadline.toISOString())
+    expect(time?.textContent).toBe(localDateTime)
+    expect(screen.getByText('100% 剩余 · 2m 后刷新')).toBeTruthy()
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    expect(screen.getByText('100% 剩余 · 1m 后刷新')).toBeTruthy()
+    expect(time?.textContent).toBe(localDateTime)
+    expect(rpc.usage).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it('shows an empty quota snapshot without inventing a balance', async () => {
+    const rpc = rpcFixture({ phase: 'success', configured: true, projectAvailable: true }, true, { state: 'logged-in', configured: true })
+    vi.mocked(rpc.usage!).mockResolvedValue({ ok: true, value: { state: 'available', groups: [] } })
+    render(<AntigravityAuthSettings rpc={rpc} t={key => en[key]} subscribe={() => () => {}} />)
+    expect(await screen.findByText(en.quotaNoWindows)).toBeTruthy()
+    expect(screen.queryByText('0.00%')).toBeNull()
   })
 
   describe.each([

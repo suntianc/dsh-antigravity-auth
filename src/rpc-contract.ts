@@ -15,7 +15,7 @@ import type {
 } from './status.ts'
 import { isLoginErrorCode, isLoginPhase } from './login-types.ts'
 import type { CredentialErrorCode, CredentialState, CredentialStatusView, RevokeActionResult, RevokeErrorCode, RevokeState, RevokeStatusView } from './credential-coordinator.ts'
-import type { QuotaGroupView, QuotaState, QuotaStatusView, QuotaWindowKind } from './quota.ts'
+import type { QuotaGroupView, QuotaState, QuotaStatusView, QuotaWindowKind, QuotaWindowView } from './quota.ts'
 import {
   ANTIGRAVITY_MODEL_CATALOG_STATES,
   type AntigravityModelAvailability,
@@ -142,7 +142,7 @@ export function parseUsageResult(value: unknown): QuotaStatusView | undefined {
   if (value.checkedAt !== undefined && !isIsoTime(value.checkedAt)) return undefined
   if (value.state === 'available' && value.groups === undefined) return undefined
   if (value.groups !== undefined) {
-    if (!Array.isArray(value.groups) || value.groups.length === 0 || value.groups.length > 3) return undefined
+    if (!Array.isArray(value.groups) || value.groups.length > 3) return undefined
     const groups: QuotaGroupView[] = []
     const groupNames = new Set<string>()
     for (const rawGroup of value.groups) {
@@ -151,12 +151,16 @@ export function parseUsageResult(value: unknown): QuotaStatusView | undefined {
       groupNames.add(rawGroup.group)
       const modelCount = rawGroup.modelCount as number
       if (rawGroup.windows.length === 0 || rawGroup.windows.length > 2) return undefined
-      const windows: Array<{ window: QuotaWindowKind; remainingFraction: number; resetTime: string }> = []
+      const windows: QuotaWindowView[] = []
       const windowKinds = new Set<QuotaWindowKind>()
       for (const rawWindow of rawGroup.windows) {
-        if (!isRecord(rawWindow) || !hasExactKeys(rawWindow, ['window', 'remainingFraction', 'resetTime']) || (rawWindow.window !== '5h' && rawWindow.window !== 'weekly') || windowKinds.has(rawWindow.window) || typeof rawWindow.remainingFraction !== 'number' || !Number.isFinite(rawWindow.remainingFraction) || rawWindow.remainingFraction < 0 || rawWindow.remainingFraction > 1 || !isIsoTime(rawWindow.resetTime)) return undefined
-        windowKinds.add(rawWindow.window)
-        windows.push({ window: rawWindow.window, remainingFraction: rawWindow.remainingFraction, resetTime: rawWindow.resetTime })
+        if (!isRecord(rawWindow) || !hasAllowedKeys(rawWindow, ['window', 'remainingFraction', 'resetTime'])) return undefined
+        const { window, remainingFraction, resetTime } = rawWindow
+        if ((window !== '5h' && window !== 'weekly') || windowKinds.has(window)
+          || typeof remainingFraction !== 'number' || !Number.isFinite(remainingFraction) || remainingFraction < 0 || remainingFraction > 1
+          || (resetTime !== undefined && !isIsoTime(resetTime))) return undefined
+        windowKinds.add(window)
+        windows.push({ window, remainingFraction, ...(resetTime === undefined ? {} : { resetTime }) })
       }
       groups.push({ group: rawGroup.group, modelCount, windows })
     }

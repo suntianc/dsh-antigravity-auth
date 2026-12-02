@@ -1,5 +1,6 @@
 /** Bounded, block-aligned replay metadata for Antigravity model turns. */
 
+import { hasControl } from './safe-text.ts'
 import type { ReplayEnvelope, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
 
@@ -117,9 +118,9 @@ export function antigravityModelFamily(model: string): AntigravityReplayResponse
 /** Convert DSH schemas to the small function-declaration subset accepted privately. */
 export function sanitizeToolSchemas(tools: readonly ToolSchema[] | undefined): readonly Record<string, unknown>[] {
   if (tools === undefined) return []
-  return tools.slice(0, 64).map(tool => ({
+  return tools.map(tool => ({
     name: boundedName(tool.name),
-    description: boundedText(tool.description, 4096),
+    description: boundedDescription(tool.description),
     parameters: sanitizeSchema(tool.parameters),
   }))
 }
@@ -138,7 +139,7 @@ function sanitizeSchema(value: unknown, depth = 0): Record<string, unknown> {
     ? value.type
     : 'object'
   const output: Record<string, unknown> = { type }
-  if (typeof value.description === 'string') output.description = boundedText(value.description, 1024)
+  if (typeof value.description === 'string') output.description = boundedDescription(value.description)
   if (Array.isArray(value.required)) output.required = value.required.filter(item => typeof item === 'string').slice(0, 128)
   if (Array.isArray(value.enum)) output.enum = value.enum.slice(0, 128).filter(item => ['string', 'number', 'boolean', 'null'].includes(typeof item))
   if (type === 'object' && isRecord(value.properties)) {
@@ -172,16 +173,8 @@ function boundedName(value: unknown): string {
   return typeof value === 'string' && value.length > 0 && !hasControl(value) ? value.slice(0, 128) : 'unnamed_tool'
 }
 
-function boundedText(value: unknown, limit: number): string {
-  return typeof value === 'string' && !hasControl(value) ? value.slice(0, limit) : ''
-}
-
-function hasControl(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0)
-    if (code < 32 || code === 127) return true
-  }
-  return false
+function boundedDescription(value: unknown): string {
+  return typeof value === 'string' && !hasControl(value, true) ? value.slice(0, 4096) : ''
 }
 
 function isFamily(value: unknown): value is AntigravityReplayResponse['family'] {

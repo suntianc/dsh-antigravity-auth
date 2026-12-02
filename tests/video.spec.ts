@@ -18,7 +18,7 @@ function options(overrides: Partial<AntigravityVideoToolOptions> = {}): Antigrav
       readBytes: vi.fn(async () => mp4),
     },
     transport: {
-      request: vi.fn(async () => new Response(JSON.stringify({ response: { parts: [{ text: 'frame fact' }], usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 3 } } }))),
+      request: vi.fn(async () => new Response(JSON.stringify({ response: { parts: [{ text: 'frame fact' }], usageMetadata: { promptTokenCount: 12, cachedContentTokenCount: 10, candidatesTokenCount: 3, thoughtsTokenCount: 4, totalTokenCount: 19 } } }))),
     },
     ...overrides,
   }
@@ -33,7 +33,8 @@ describe('gated video understanding POC', () => {
   it('returns only bounded text and usage, never the workspace path', async () => {
     const tool = createAntigravityVideoTools(options({ settings: () => ({ enabled: true, model: 'antigravity-gemini-3.8-flash' }) }))[0]!
     const result = await tool.execute({ path: 'clip.mp4', prompt: 'What is visible?' }, exec)
-    expect(result).toEqual({ text: 'frame fact', usage: { inputTokens: 2, outputTokens: 3 } })
+    expect(result).toEqual({ text: 'frame fact', usage: { inputTokens: 2, cacheReadTokens: 10, outputTokens: 7, reasoningTokens: 4, totalTokens: 19 } })
+    expect(tool.output?.schema).toMatchObject({ properties: { usage: { properties: { totalTokens: { type: 'integer' } } } } })
     expect(JSON.stringify(result)).not.toContain('clip.mp4')
   })
 })

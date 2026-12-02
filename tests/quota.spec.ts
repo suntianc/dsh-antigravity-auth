@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createQuotaService, normalizeQuotaResponse } from '../src/quota.ts'
+import { parseUsageResult } from '../src/rpc-contract.ts'
 import { ANTIGRAVITY_WIRE_ORIGIN } from '../src/wire-identity.ts'
 
 const reset = '2030-01-01T00:00:00.000Z'
@@ -27,6 +28,39 @@ describe('Antigravity quota', () => {
       ],
     })
     expect(JSON.stringify(result)).not.toMatch(/secret|bucketId|displayName/u)
+  })
+
+  it('passes quota windows without upstream reset times through the browser contract', () => {
+    const snapshot = normalizeQuotaResponse({ groups: [{ buckets: [
+      { bucketId: '3p-weekly', window: 'weekly', remainingFraction: 1 },
+      { bucketId: '3p-5h', window: '5h', remainingFraction: 0 },
+    ] }] })
+    expect(snapshot.groups).toEqual([{ group: 'non-gemini', modelCount: 0, windows: [
+      { window: '5h', remainingFraction: 0 }, { window: 'weekly', remainingFraction: 1 },
+    ] }])
+    expect(parseUsageResult(snapshot)).toEqual(snapshot)
+  })
+
+  it('keeps the full quota when the provider uses the Unix epoch for an unset reset time', () => {
+    const snapshot = normalizeQuotaResponse({ buckets: [
+      { bucketId: '3p-weekly', remainingFraction: 1, resetTime: '1970-01-01T00:00:00Z' },
+    ] })
+    expect(parseUsageResult(snapshot)?.groups?.[0]?.windows).toEqual([{ window: 'weekly', remainingFraction: 1 }])
+  })
+
+  it('takes the reset time from the limiting reading and prefers a known time on ties', () => {
+    const timed = { bucketId: 'gemini-weekly', remainingFraction: 0.5, resetTime: reset }
+    const untimed = { bucketId: 'gemini-weekly', remainingFraction: 0.25 }
+    for (const buckets of [[timed, untimed], [untimed, timed]]) {
+      expect(normalizeQuotaResponse({ buckets }).groups?.[0]?.windows).toEqual([
+        { window: 'weekly', remainingFraction: 0.25 },
+      ])
+    }
+    for (const buckets of [[{ ...untimed, remainingFraction: 0.5 }, timed], [timed, { ...untimed, remainingFraction: 0.5 }]]) {
+      expect(normalizeQuotaResponse({ buckets }).groups?.[0]?.windows).toEqual([
+        { window: 'weekly', remainingFraction: 0.5, resetTime: reset },
+      ])
+    }
   })
 
   it('keeps the Gemini 4 Argon weekly pool separate from the shared Gemini pool', () => {

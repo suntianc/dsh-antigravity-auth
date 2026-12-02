@@ -1,5 +1,6 @@
 /** Dedicated grounded Web Search provider and independently mounted Search row. */
 
+import { hasControl } from './safe-text.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { resolveModelWithTier } from '@cortexkit/antigravity-auth-core'
@@ -284,17 +285,6 @@ function findText(value: Record<string, unknown>): string | undefined {
 
 function safeSourceText(value: unknown, max: number): string | undefined {
   return typeof value === 'string' && value.length > 0 && value.length <= max && !hasControl(value) ? value : undefined
-}
-
-function hasControl(value: string, allowTextWhitespace = false): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0)
-    // Answer bodies may contain ordinary Markdown whitespace; URLs and source
-    // labels retain the stricter policy. Never allow other C0 controls or DEL.
-    if (allowTextWhitespace && (code === 9 || code === 10 || code === 13)) continue
-    if (code < 32 || code === 127) return true
-  }
-  return false
 }
 
 function parseJson(value: string): unknown {

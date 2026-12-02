@@ -24,6 +24,7 @@ import {
 } from './private-transport.ts'
 import { admitWorkspaceVideo } from './media-admission.ts'
 import { ANTIGRAVITY_WIRE_ORIGIN } from './wire-identity.ts'
+import { parseTokenUsage } from './token-usage.ts'
 import { classifyPrivateFailure, type PrivateFailureKind } from './private-failure.ts'
 import { mountCapabilityLifecycle, type CapabilityLifecycle } from './capability-lifecycle.ts'
 import { liveValue, type LiveValue } from './volatile-config.ts'
@@ -225,15 +226,8 @@ function extractUsage(value: unknown): TokenUsage | undefined {
     }
     if (!isRecord(item)) return undefined
     const raw = isRecord(item.usageMetadata) ? item.usageMetadata : isRecord(item.usage_metadata) ? item.usage_metadata : isRecord(item.usage) ? item.usage : undefined
-    if (raw !== undefined) {
-      const input = safeCount(raw.promptTokenCount ?? raw.inputTokenCount)
-      const output = safeCount(raw.candidatesTokenCount ?? raw.outputTokenCount)
-      const cached = safeCount(raw.cachedContentTokenCount ?? raw.cacheReadTokens)
-      const reasoning = safeCount(raw.thoughtsTokenCount ?? raw.reasoningTokenCount)
-      if (input !== undefined || output !== undefined || cached !== undefined || reasoning !== undefined) {
-        return { inputTokens: input ?? 0, outputTokens: output ?? 0, ...(cached === undefined ? {} : { cacheReadTokens: cached }), ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }) }
-      }
-    }
+    const usage = parseTokenUsage(raw)
+    if (usage !== undefined) return usage
     for (const key of ['response', 'candidates', 'serverContent']) {
       const result = visit(item[key], depth + 1)
       if (result !== undefined) return result
@@ -241,10 +235,6 @@ function extractUsage(value: unknown): TokenUsage | undefined {
     return undefined
   }
   return visit(value)
-}
-
-function safeCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 }
 
 function parseArgs(value: unknown, settings: AntigravityVideoSettings): { path: string; prompt: string; model: string } {
@@ -318,6 +308,7 @@ const videoSchema: JsonSchemaNode = {
         outputTokens: { type: 'integer' },
         cacheReadTokens: { type: 'integer' },
         reasoningTokens: { type: 'integer' },
+        totalTokens: { type: 'integer' },
       },
       required: ['inputTokens', 'outputTokens'],
       additionalProperties: false,

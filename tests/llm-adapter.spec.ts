@@ -69,6 +69,58 @@ describe('Antigravity LLM adapter', () => {
     if (finish?.type === 'finish') expect(finish.replayState).toMatchObject({ response: { provider: ANTIGRAVITY_PROVIDER }, blocks: [{ kind: 'text', signature: 'provider-sig' }] })
   })
 
+  it.each([
+    { metadata: { promptTokenCount: 1000, cachedContentTokenCount: 900, candidatesTokenCount: 30, thoughtsTokenCount: 70, totalTokenCount: 1100 }, expected: { inputTokens: 100, cacheReadTokens: 900, outputTokens: 100, reasoningTokens: 70, totalTokens: 1100 } },
+    { metadata: { inputTokenCount: 1000, cacheReadTokens: 900, outputTokenCount: 100, reasoningTokenCount: 70, totalTokens: 1100 }, expected: { inputTokens: 100, cacheReadTokens: 900, outputTokens: 100, reasoningTokens: 70, totalTokens: 1100 } },
+    { metadata: { promptTokenCount: 2, cachedContentTokenCount: 3, candidatesTokenCount: 4, totalTokenCount: 6 }, expected: { inputTokens: 0, cacheReadTokens: 3, outputTokens: 4 } },
+    { metadata: { promptTokenCount: 7, candidatesTokenCount: 1, thoughtsTokenCount: 2 }, expected: { inputTokens: 7, outputTokens: 3, reasoningTokens: 2 } },
+    { metadata: { promptTokenCount: 7, candidatesTokenCount: 2, totalTokenCount: 9.5 }, expected: { inputTokens: 7, outputTokens: 2 } },
+  ])('normalizes provider usage $metadata into DSH buckets', async ({ metadata, expected }) => {
+    const response = { response: { parts: [{ text: 'ok' }], usageMetadata: metadata, finishReason: 'STOP' } }
+    const adapter = new AntigravityAdapter({
+      auth: { credential: async () => credential('fixture') },
+      transport: { request: async () => new Response('data: ' + JSON.stringify(response) + '\n\n') },
+    })
+    const chunks = await collect(adapter.stream(options()))
+    expect(chunks.find(chunk => chunk.type === 'usage')).toEqual({ type: 'usage', usage: expected })
+  })
+
+  it.each([
+    { provider: ANTIGRAVITY_PROVIDER, maxTools: undefined, count: 258 },
+    { provider: 'google', maxTools: 0, count: 258 },
+    { provider: 'google', maxTools: 128, count: 128 },
+    { provider: ANTIGRAVITY_PROVIDER, maxTools: 258, count: 258 },
+  ])('sends $count ordered tools on $provider with maxTools=$maxTools', async ({ provider, maxTools, count }) => {
+    const names = [...Array.from({ length: 256 }, (_, i) => 'tool_' + String(i).padStart(3, '0')), 'workflow', 'write']
+    const description = 'Guidance\nwith\ttabs\r\n' + 'x'.repeat(1500) + ' END'
+    const tools = names.map(name => ({
+      name, description,
+      parameters: { type: 'object', properties: {
+        rule: { type: 'string', description }, invalid: { type: 'string', description: 'bad\u0007text' },
+        'bad\nkey': { type: 'string' },
+      } },
+    }))
+    const warn = vi.fn()
+    let sent: { name: string; description: string; parameters: unknown }[] = []
+    const adapter = new AntigravityAdapter({
+      auth: { credential: async () => credential('fixture') },
+      ...(maxTools === undefined ? {} : { maxTools }), warn,
+      transport: { request: async ({ body }) => {
+        const payload = JSON.parse(String(body)) as { request: { tools: { functionDeclarations: typeof sent }[] } }
+        sent = payload.request.tools.flatMap(group => group.functionDeclarations)
+        return new Response('data: {"response":{"parts":[{"text":"ok"}],"finishReason":"STOP"}}\n\n')
+      } },
+    })
+    await collect(adapter.stream(options({ tools, provider })))
+    expect(sent.map(tool => tool.name)).toEqual(names.slice(0, count))
+    expect(sent[0]?.description).toBe(description)
+    expect(sent[0]?.parameters).toEqual({ type: 'OBJECT', properties: {
+      rule: { type: 'STRING', description }, invalid: { type: 'STRING', description: '' },
+    } })
+    expect(warn.mock.calls).toEqual(count < tools.length ? [[expect.stringMatching(/128.*258/)]] : [])
+    expect(tools).toHaveLength(258)
+  })
+
   it('drains the Gemini 3.8 stream after a terminal event instead of cancelling the live body early', async () => {
     const encoder = new TextEncoder()
     let cancelled = false

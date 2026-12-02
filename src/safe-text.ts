@@ -8,9 +8,14 @@ export function isBoundedSafeText(value: unknown, maxLength: number, minLength =
     || maxLength < minLength
     || value.length < minLength
     || value.length > maxLength) return false
-  for (let index = 0; index < value.length; index += 1) {
-    const codePoint = value.charCodeAt(index)
-    if (codePoint < 0x20 || codePoint === 0x7f) return false
+  return !hasControl(value)
+}
+
+export function hasControl(value: string, allowTextWhitespace = false): boolean {
+  for (const character of value) {
+    const code = character.charCodeAt(0)
+    if (allowTextWhitespace && (code === 9 || code === 10 || code === 13)) continue
+    if (code < 32 || code === 127) return true
   }
-  return true
+  return false
 }

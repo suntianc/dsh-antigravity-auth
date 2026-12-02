@@ -1,6 +1,6 @@
 /** Settings shell for value-safe Antigravity login status. */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { AntigravityAuthRpcClient } from '../rpc-contract.ts'
@@ -420,7 +420,7 @@ function Switch({
   )
 }
 
-function formatRefreshTime(resetTime: string, dayUnit: string, now = Date.now()): string {
+function formatRefreshTime(resetTime: string, dayUnit: string, now: number): string {
   const target = new Date(resetTime).getTime()
   if (Number.isNaN(target)) return resetTime
   const diffMs = target - now
@@ -457,11 +457,28 @@ function QuotaVisualDashboard({
   readonly onRefresh?: () => void
   readonly t: AntigravityAuthSettingsProps['t']
 }): ReactNode {
+  const [, tick] = useState(0)
+  const now = Date.now()
+  const hasUpcomingReset = quota?.groups?.some(group => group.windows.some(
+    window => window.resetTime !== undefined && Date.parse(window.resetTime) > now,
+  )) ?? false
+  useEffect(() => {
+    if (!hasUpcomingReset) return
+    const timer = setInterval(() => tick(value => value + 1), 60_000)
+    return () => clearInterval(timer)
+  }, [hasUpcomingReset])
+
+  const language = globalThis.document?.documentElement.lang || undefined
+  const localTime = useMemo(() => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium' }), [language])
+
   return (
     <div className="agy-quota-section">
       <p className="agy-quota-subtext">{t('quotaSnapshotNotice')}</p>
       {quota?.checkedAt === undefined ? null : (
         <p className="agy-quota-subtext">{t('quotaCheckedAt')} <time dateTime={quota.checkedAt}>{quota.checkedAt}</time></p>
+      )}
+      {quota?.state === 'available' && quota.groups?.length === 0 && (
+        <p className="agy-quota-subtext">{t('quotaNoWindows')}</p>
       )}
       {quota?.state === 'available' && quota.groups !== undefined && quota.groups.length > 0 ? (
         <div className="agy-quota-groups">
@@ -483,8 +500,9 @@ function QuotaVisualDashboard({
                     const windowName = window.window === '5h' ? t('window5hTitle') : t('windowWeeklyTitle')
                     const pctFormatted = (window.remainingFraction * 100).toFixed(2) + '%'
                     const pctRounded = Math.round(window.remainingFraction * 100)
-                    const refreshStr = formatRefreshTime(window.resetTime, t('quotaDayUnit'))
-                    const subtext = `${pctRounded}% ${t('remaining')} · ${t('refreshesIn').replace('{time}', refreshStr)}`
+                    const remaining = `${pctRounded}% ${t('remaining')}`
+                    const { resetTime } = window
+                    const subtext = resetTime === undefined && window.remainingFraction === 1 ? t('quotaFullyAvailable') : remaining
                     const widthPct = Math.max(0, Math.min(100, window.remainingFraction * 100))
                     const tone = quotaTone(window.remainingFraction)
 
@@ -508,7 +526,15 @@ function QuotaVisualDashboard({
                             <div className="agy-progress-bar" data-tone={tone} style={{ width: `${widthPct}%` }} />
                           )}
                         </div>
-                        <span className="agy-quota-subtext">{subtext}</span>
+                        <span className="agy-quota-subtext">
+                          {subtext}
+                          {resetTime !== undefined && ` · ${t('refreshesIn').replace('{time}', formatRefreshTime(resetTime, t('quotaDayUnit'), now))}`}
+                        </span>
+                        {resetTime !== undefined && (
+                          <span className="agy-quota-subtext">
+                            {t('quotaLocalResetTime')} <time dateTime={resetTime}>{localTime.format(new Date(resetTime))}</time>
+                          </span>
+                        )}
                       </div>
                     )
                   })}

@@ -66,7 +66,7 @@ For terminal login, see [Account commands](#account-commands).
 - **Search:** select `antigravity` in the Host's **Web Search** provider configuration when multiple providers are installed. Enabling the Antigravity card alone does not replace DSH's selected provider. The stock `web_search` tool then returns grounded results with source links. Search defaults to `antigravity-gemini-3.8-flash`; an explicit model override remains supported.
 - **Images:** ask DSH to generate an image, or edit an explicit session image (`image:<id>`) or workspace image. `generate_image` accepts a prompt, up to **5 references**, an optional model, and requests for **1–4 images** (`n`). Partial success can return fewer images with warnings. Images are saved as session attachments and can be found with `list_images`. Dedicated size, aspect-ratio, quality, and transparency parameters are not implemented.
 - **Video:** provide an explicit MP4 path inside the active workspace and a question for `analyze_video`. The default and maximum file limit is **32 MiB**. Remote URLs, paths outside the workspace, and symlinks are rejected. The tool sends the MP4 to the private endpoint; it does not implement local frame sampling. This is an experimental POC, not a guarantee of full video, audio, or timeline understanding.
-- **Quota:** check the Antigravity settings dashboard for remaining five-hour/weekly limits and reset times. Unavailable or rate-limited quota data is shown as a status, not treated as zero usage.
+- **Quota:** check the Antigravity settings dashboard for remaining five-hour and weekly quotas. When a window reports its reset time, the dashboard shows the local date and time and updates the countdown every minute. A full window without a reset time reads “100% available”. Unavailable or rate-limited quota data is shown as a status, not treated as zero usage.
 
 ## Account commands
 
@@ -188,6 +188,18 @@ The [bundle patch](cordis.patch.yml) installs four Host rows: `antigravity-auth`
 ## License and community
 
 [MIT](LICENSE) · [LINUX DO (L 站)](https://linux.do/)
+
+## Tool declarations and token usage
+
+The adapter sends all tools selected by DSH in their original order. To cap the number per request, set `maxTools` to a positive integer on the existing `antigravity-auth` row. The default `0` sends them all. When the cap applies, the Host logs how many declarations it sent out of the available total.
+
+```yaml
+- id: antigravity-auth
+  config:
+    maxTools: 256
+```
+
+Tool and parameter descriptions retain line breaks and tabs up to 4,096 characters. Chat and video report uncached input and cache reads separately, include reasoning in output, and preserve a consistent provider-reported total.
 
 ## Antigravity prompt compatibility
 

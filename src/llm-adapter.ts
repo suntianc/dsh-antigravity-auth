@@ -58,6 +58,7 @@ import {
   type AntigravityReplayBlock,
 } from './replay.ts'
 import { ANTIGRAVITY_WIRE_ORIGIN } from './wire-identity.ts'
+import { parseTokenUsage } from './token-usage.ts'
 import { classifyPrivateFailure, type PrivateFailureKind } from './private-failure.ts'
 import { RATE_LIMIT_MESSAGE, readRateLimitDiagnostics, rateLimitMessage } from './rate-limit-diagnostics.ts'
 import type { AntigravityModelCatalogState, AntigravityModelCatalogView } from './model-catalog.ts'
@@ -125,6 +126,9 @@ export interface AntigravityAuthCredentialSource {
 
 export interface AntigravityAdapterOptions {
   readonly auth: Pick<CredentialCoordinator, 'credential'> | AntigravityAuthCredentialSource
+  /** Maximum declarations per request; zero sends all DSH-selected tools. */
+  readonly maxTools?: number
+  readonly warn?: (message: string) => void
   /** Whole-transport injection is the only private-request test seam. */
   readonly transport?: PrivateTransport
   readonly responseHeaderTimeoutMs?: number
@@ -167,6 +171,7 @@ export interface AntigravityRequestMetadata {
 
 /** Adapter that owns exactly one provider route and no fallback route. */
 export class AntigravityAdapter extends LlmAdapter {
+  private readonly maxTools: number
   private readonly transport: PrivateTransport
   // The store is per-adapter, so a namespace is no longer part of its options;
   // 3.1 rotates the execution id from the session state during metadata build.
@@ -183,6 +188,7 @@ export class AntigravityAdapter extends LlmAdapter {
 
   constructor(private readonly adapterOptions: AntigravityAdapterOptions) {
     super()
+    this.maxTools = boundedInteger(adapterOptions.maxTools ?? 0, 0, Number.MAX_SAFE_INTEGER, 'maxTools')
     this.transport = adapterOptions.transport ?? createPrivateTransport(
       adapterOptions.responseHeaderTimeoutMs === undefined ? {} : { responseHeaderTimeoutMs: adapterOptions.responseHeaderTimeoutMs },
     )
@@ -293,6 +299,11 @@ export class AntigravityAdapter extends LlmAdapter {
     if (isAborted(signal)) {
       yield finishChunk('aborted', 'CANCELLED')
       return
+    }
+    if (this.maxTools > 0 && options.tools !== undefined && options.tools.length > this.maxTools) {
+      const warn = this.adapterOptions.warn ?? console.warn
+      warn(`antigravity-auth: maxTools limits this request to ${this.maxTools} of ${options.tools.length} tools`)
+      options = { ...options, tools: options.tools.slice(0, this.maxTools) }
     }
     const hasEmitted = { value: false }
     let replayed = false
@@ -1253,7 +1264,7 @@ function parseProviderEvent(data: string): ProviderEvent {
     }
     parts.push(parsed)
   }
-  const usage = parseUsage(root.usageMetadata ?? value.usageMetadata)
+  const usage = parseTokenUsage(root.usageMetadata ?? value.usageMetadata)
   const finish = findFinish(root)
   return {
     parts,
@@ -1507,21 +1518,6 @@ function contextWindowExceededError(status?: number): LlmError {
   return status === undefined
     ? new LlmError(message, CONTEXT_WINDOW_EXCEEDED_CODE)
     : new LlmError(message, CONTEXT_WINDOW_EXCEEDED_CODE, { status })
-}
-
-function parseUsage(value: unknown): TokenUsage | undefined {
-  if (!isRecord(value)) return undefined
-  const input = numberValue(value.promptTokenCount ?? value.inputTokenCount)
-  const output = numberValue(value.candidatesTokenCount ?? value.outputTokenCount)
-  const reasoning = numberValue(value.thoughtsTokenCount ?? value.reasoningTokenCount)
-  const cached = numberValue(value.cachedContentTokenCount ?? value.cacheReadTokens)
-  if (input === undefined && output === undefined && reasoning === undefined && cached === undefined) return undefined
-  return {
-    inputTokens: input ?? 0,
-    outputTokens: output ?? 0,
-    ...(cached === undefined ? {} : { cacheReadTokens: cached }),
-    ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
-  }
 }
 
 function findFinish(value: Record<string, unknown>): string | undefined {

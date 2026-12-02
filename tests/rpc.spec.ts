@@ -302,6 +302,14 @@ describe('Antigravity login RPC', () => {
       groups: [{ group: 'gemini', modelCount: 2, windows: [{ window: '5h', remainingFraction: 0.5, resetTime: '2030-01-02T00:00:00.000Z' }] }],
     }
     expect(parseUsageResult(valid)).toEqual(valid)
+    expect(parseUsageResult({ ...valid, groups: [] })).toEqual({ ...valid, groups: [] })
+    for (const invalidWindow of [
+      { window: 'weekly', remainingFraction: 1, resetTime: 'not an ISO timestamp' },
+      { window: 'weekly', remainingFraction: 1, extraField: 'private' },
+      { window: 'weekly' },
+    ]) {
+      expect(parseUsageResult({ ...valid, groups: [{ group: 'gemini', modelCount: 1, windows: [invalidWindow] }] })).toBeUndefined()
+    }
     expect(parseUsageResult({ ...valid, leaked: 'value' })).toBeUndefined()
     expect(parseUsageResult({ state: 'available' })).toBeUndefined()
     expect(parseUsageResult({ state: 'available', groups: [{ group: 'gemini', modelCount: 2, windows: [{ window: '5h', remainingFraction: 2, resetTime: '2030-01-02T00:00:00.000Z' }] }] })).toBeUndefined()

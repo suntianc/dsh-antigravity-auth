@@ -30,7 +30,7 @@ export type QuotaGroupKind = 'gemini' | 'gemini-argon' | 'non-gemini'
 export interface QuotaWindowView {
   readonly window: QuotaWindowKind
   readonly remainingFraction: number
-  readonly resetTime: string
+  readonly resetTime?: string
 }
 
 export interface QuotaGroupView {
@@ -88,30 +88,26 @@ export function normalizeQuotaResponse(value: unknown, now = Date.now()): QuotaS
       const window = identifyWindow(rawBucket)
       const resetTime = normalizeResetTime(rawBucket.resetTime ?? rawBucket.reset_time ?? rawBucket.resetAt ?? rawBucket.reset_at, now)
       const fraction = normalizeFraction(rawBucket.remainingFraction ?? rawBucket.remaining_fraction ?? rawBucket.fraction ?? rawBucket.remaining ?? rawBucket.remaining_percent ?? rawBucket.percentage)
-      if (window === undefined || resetTime === undefined || fraction === undefined) continue
+      if (window === undefined || fraction === undefined) continue
       const group = identifyGroup(candidate, rawBucket)
       if (group === undefined) continue
       const modelCount = boundedCount(candidate.modelCount ?? candidate.model_count ?? candidate.models ?? descriptionModelCount(candidate.description))
-      const existing = groups.find(item => item.group === group)
-      if (existing === undefined) groups.push({ group, modelCount, windows: [{ window, remainingFraction: fraction, resetTime }] })
-      else if (!existing.windows.some(item => item.window === window)) {
-        const updated: QuotaGroupView = {
-          group,
-          modelCount: Math.max(existing.modelCount, modelCount),
-          windows: [...existing.windows, { window, remainingFraction: fraction, resetTime }].sort(windowOrder),
-        }
-        groups.splice(groups.indexOf(existing), 1, updated)
-      } else {
-        const updatedWindows = existing.windows.map(item => item.window === window
-          ? { window, remainingFraction: Math.min(item.remainingFraction, fraction), resetTime: item.resetTime }
-          : item)
-        const updated: QuotaGroupView = {
-          group,
-          modelCount: Math.max(existing.modelCount, modelCount),
-          windows: updatedWindows.sort(windowOrder),
-        }
-        groups.splice(groups.indexOf(existing), 1, updated)
+      const reading: QuotaWindowView = { window, remainingFraction: fraction, ...(resetTime === undefined ? {} : { resetTime }) }
+      const groupIndex = groups.findIndex(item => item.group === group)
+      const existing = groups[groupIndex]
+      if (existing === undefined) {
+        groups.push({ group, modelCount, windows: [reading] })
+        continue
       }
+      const windows = [...existing.windows]
+      const index = windows.findIndex(item => item.window === window)
+      const previous = windows[index]
+      if (previous === undefined) windows.push(reading)
+      else if (fraction < previous.remainingFraction
+        || (fraction === previous.remainingFraction && previous.resetTime === undefined && resetTime !== undefined)) {
+        windows[index] = reading
+      }
+      groups[groupIndex] = { group, modelCount: Math.max(existing.modelCount, modelCount), windows: windows.sort(windowOrder) }
     }
   }
   if (groups.length === 0) {

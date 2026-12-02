@@ -22,9 +22,13 @@ import { mountCapabilityLifecycle } from './capability-lifecycle.ts'
 export const name = 'antigravity-auth'
 export const inject = ['llm', 'attachments']
 
-export interface Config { readonly promptCompatibility?: boolean }
+export interface Config {
+  readonly promptCompatibility?: boolean
+  readonly maxTools?: number
+}
 export const Config = Schema.object({
   promptCompatibility: Schema.boolean().default(true),
+  maxTools: Schema.number().min(0).max(Number.MAX_SAFE_INTEGER).step(1).default(0),
 })
 
 /** Mount the Host-only OAuth service and its guarded account RPC channel. */
@@ -51,6 +55,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   const adapter = new AntigravityAdapter({
     auth: service,
+    ...(config.maxTools === undefined ? {} : { maxTools: config.maxTools }),
+    warn: message => ctx.logger.warn(message),
     ...(runtime.attachments === undefined ? {} : { attachments: runtime.attachments }),
   })
   const contextWithProvide = ctx as Context & { provide?: (name: string, value: unknown) => () => Promise<void> | void }
